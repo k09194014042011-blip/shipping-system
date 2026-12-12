@@ -1,4 +1,19 @@
-// 連線
+<details><summary>公司資料（印在單據上）</summary><div class="fields"><label>公司名稱<input class="co" data-k="name"></label><label>統一社會信用代碼<input class="co" data-k="code"></label><label>地址<input class="co" data-k="addr"></label><label>電話<input class="co" data-k="tel"></label><label>開戶行及帳號<input class="co" data-k="bank"></label><label>代表人<input class="co" data-k="rep"></label></div><div class="actions"><button id="saveco" class="primary">儲存公司資料</button></div></details>
+<section id="entry"><h2>新增出貨紀錄</h2><form id="form"><div class="fields"><label>出貨日期<input type="date" name="date" required></label><label>客戶<input name="cust" required></label><label>稅號<input name="tax"></label><label>聯絡人<input name="man"></label><label>電話<input name="tel"></label><label>地址<input name="addr"></label><label>承運商<input name="car"></label><label>運單號<input name="bill"></label><label>備註<textarea name="note"></textarea></label></div><h3>商品明細</h3><div class="scroll"><table id="items"><thead><tr><th>品名</th><th>規格</th><th>數量</th><th>單價</th><th>小計</th><th></th></tr></thead><tbody></tbody></table></div><div class="actions"><button type="button" id="add">＋ 新增明細</button></div><div class="total" id="sum">0.00</div><button class="primary" id="save" type="submit">儲存至雲端</button></form></section>
+<section><h2>出貨紀錄</h2><div class="scroll"><table id="list"><thead><tr><th>日期</th><th>單號</th><th>客戶</th><th>金額</th><th>操作</th></tr></thead><tbody></tbody></table></div><div class="actions"><button id="more">載入下一頁</button></div></section>
+<section id="paper"></section></main><script>
+'use strict';
+const $=id=>document.getElementById(id),F=['date','cust','tax','man','tel','addr','car','bill','note'];
+let token=localStorage.getItem('ship-token')||'',offset=0,cur=null,doc='note';
+const PS=50;
+const money=n=>Number(n).toFixed(2);
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const status=s=>$('status').textContent=s;
+const today=()=>{const d=new Date();return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`};
+const shift=(d,n)=>{const x=new Date(d);x.setDate(x.getDate()+n);return x.toISOString().slice(0,10)};
+function rmbU(num){const D='零壹贰叁肆伍陆柒捌玖',U=['','拾','佰','仟'],B=['','万','亿'];let n=Math.floor(num);if(!n)return '零元整';let g=[],s='';while(n>0){g.push(n%10000);n=Math.floor(n/10000)}for(let i=g.length-1;i>=0;i--){let p=g[i],ps='',z=false;for(let j=3;j>=0;j--){const d=Math.floor(p/Math.pow(10,j))%10;if(!d){z=true}else{if(z&&ps)ps+='零';z=false;ps+=D[d]+U[j]}}if(ps)s+=ps+B[i]}const c=Math.round((num-Math.floor(num))*100);if(!c)return s+'元整';const j=Math.floor(c/10),f=c%10;let t='';if(j)t+=D[j]+'角';if(f)t+=D[f]+'分';if(!j&&f)t='零'+t;return s+'元'+t}
+const hash=s=>{let h=0;for(let i=0;i<s.length;i++)h=(h*31+s.charCodeAt(i))>>>0;return h};
+  // 連線
 $('url').value=localStorage.getItem('ship-url')||'';
 $('key').value=localStorage.getItem('ship-key')||'';
 function cfg(){const u=new URL(('url').value.trim());if(u.protocol!=='https:'||!u.hostname.endsWith('.supabase.co'))throw Error('Supabase 網址格式不對');const k=('key').value.trim();if(!k)throw Error('缺少 key');if(k.startsWith('sb_secret_'))throw Error('要 publishable 不是 secret');return [u.origin,k]}
@@ -13,7 +28,7 @@ $('config').onclick=run(()=>{const [u,k]=cfg();localStorage.setItem('ship-url',u
 ('login').onclick=run(async()=>{const r=await api('/auth/v1/token?grant_type=password',{method:'POST',body:JSON.stringify({email:('email').value,password:('password').value})},false);token=r.access_token;localStorage.setItem('ship-token',token);('password').value='';status('登入成功');$('setup').open=false;await load()});
 ('logout').onclick=()=>{token='';localStorage.removeItem('ship-token');('list').tBodies[0].replaceChildren();('paper').replaceChildren();('paper').classList.remove('visible');status('已登出')};
 $('refresh').onclick=run(()=>load());
-// 明細
+  // 明細
 function add(v={}){const tr=document.createElement('tr');tr.innerHTML=<td><input class="name" required aria-label="品名" value="${esc(v.name||'')}"></td><td><input class="spec" aria-label="規格" value="${esc(v.spec||'')}"></td><td><input class="qty" type="number" min="1" step="1" value="${v.qty||1}" required aria-label="數量"></td><td><input class="price" type="number" min="0" step="0.01" value="${v.price??0}" required aria-label="單價"></td><td class="sub">0.00</td><td><button type="button">刪除</button></td>;
 tr.querySelector('button').onclick=()=>{tr.remove();calc()};tr.addEventListener('input',calc);$('items').tBodies[0].append(tr)}
 function items(){return [...$('items').tBodies[0].rows].map(r=>{const q=Number(r.querySelector('.qty').value)||0,p=Number(r.querySelector('.price').value)||0,c=Math.round(p*100)q;r.querySelector('.sub').textContent=money(c/100);return{name:r.querySelector('.name').value.trim(),spec:r.querySelector('.spec').value.trim(),qty:q,price:p,subtotal:c/100}})}
@@ -30,3 +45,67 @@ try{await api('/rest/v1/orders',{method:'POST',headers:{Prefer:'return=minimal'}
 catch(err){if(i===4||!/409|duplicate/i.test(err.message))throw err}}
 e.target.reset();e.target.elements.date.value=today();$('items').tBodies[0].replaceChildren();add();calc();status('已儲存');await load()
 }catch(err){status(err.message)}finally{$('save').disabled=false}};
+  async function load(ap=false){const st=ap?offset:0;const rows=await api('/rest/v1/orders?select=*&order=date.desc,created_at.desc&limit='+PS+'&offset='+st);const b=$('list').tBodies[0];if(!ap)b.replaceChildren();
+for(const o of rows){const tr=document.createElement('tr');[o.date,o.no,o.cust,money(o.total)].forEach(v=>{const td=document.createElement('td');td.textContent=v;tr.append(td)});const td=document.createElement('td'),bt=document.createElement('button');bt.textContent='開啟單據';bt.onclick=()=>open(o);td.append(bt);tr.append(td);b.append(tr)}
+offset=st+rows.length;$('more').disabled=rows.length<PS;status('已載入 '+offset+' 筆')}
+$('more').onclick=run(()=>load(true));
+
+// 單據
+const tabs=()=><div class="tabs"><button data-d="note" class="${doc==='note'?'on':''}">出貨單</button><button data-d="inv" class="${doc==='inv'?'on':''}">發票</button><button data-d="ct" class="${doc==='ct'?'on':''}">購銷合同</button><button data-d="bg" class="${doc==='bg'?'on':''}">交易背景說明</button></div><div class="actions"><button id="print" class="primary">列印</button><button id="close">關閉</button></div>;
+const coHead=()=><div class="co">${esc(CO.name||'（請填公司名稱）')}</div><div class="meta">${CO.code?'統一社會信用代碼 '+esc(CO.code)+' · ':''}${esc(CO.addr||'')} ${esc(CO.tel||'')}</div>;
+const goodsRows=o=>o.items.map((x,i)=><tr><td class="n">${i+1}</td><td>${esc(x.name)}</td><td>${esc(x.spec||'—')}</td><td class="n">${x.qty}</td><td style="text-align:center">件</td><td class="n">${money(x.subtotal)}</td></tr>).join('');
+  function docHTML(o){
+ if(doc==='inv'){const net=o.total/1.13,tax=o.total-net,h=hash(o.id);
+ return `<div class="doc inv"><div class="title">增值税普通发票</div>
+<div class="icode"><span>发票代码：0330022${String(h%1000000).padStart(6,'0')}</span><span>发票号码：${String(h%100000000).padStart(8,'0')}</span><span>开票日期：${o.date}</span></div>
+<div class="info"><div><div>购买方名称：${esc(o.cust)}</div><div>纳税人识别号：${esc(o.tax||'—')}</div><div>地址、电话：${esc(o.addr||'—')} ${esc(o.tel||'')}</div><div>开户行及账号：${esc(CO.bank||'—')}</div></div><div class="r">销售方：${esc(CO.name)}<br>${esc(CO.code||'')}</div></div>
+<table><colgroup><col><col style="width:70px"><col style="width:34px"><col style="width:34px"><col style="width:56px"><col style="width:34px"><col style="width:56px"></colgroup><thead><tr><th>货物或应税劳务名称</th><th>规格型号</th><th>单位</th><th>数量</th><th>单价</th><th>税率</th><th>税额</th></tr></thead>
+<tbody>${o.items.map(x=>`<tr><td>${esc(x.name)}</td><td>${esc(x.spec||'—')}</td><td style="text-align:center">件</td><td class="n">${x.qty}</td><td class="n">${money(x.price/1.13)}</td><td style="text-align:center">13%</td><td class="n">${money((x.subtotal/1.13)*0.13)}</td></tr>`).join('')}</tbody></table>
+<div class="sum"><span>合计金额 ¥${money(net)}　合计税额 ¥${money(tax)}</span><span></span></div>
+<div class="upper">价税合计（大写）：${rmbU(o.total)}　（小写）¥${money(o.total)}</div>
+<div class="note">备注：对应出貨單 ${esc(o.no)}</div>
+<div class="sign"><div>收款人：${esc(CO.rep||'')}</div><div>复核：${esc(CO.rep||'')}</div><div>开票人：${esc(CO.rep||'')}</div><div class="stamp">销售方盖章</div></div></div>`}
+
+ if(doc==='ct'){const sd=shift(o.date,-6);
+ return `<div class="doc ct"><div class="title" style="border:0">购销合同</div>
+<div class="p no">合同编号：HT${esc(o.no.slice(2))}</div>
+<div class="p">甲方（購貨方）：${esc(o.cust)}　　乙方（供貨方）：${esc(CO.name)}</div>
+<div class="p">甲乙雙方經協商一致，就甲方向乙方採購下列貨品達成如下條款：</div>
+<div class="p">一、貨品名稱、規格、數量、單價及總價款：</div>
+<table><colgroup><col><col style="width:80px"><col style="width:36px"><col style="width:36px"><col style="width:64px"></colgroup><thead><tr><th>品名</th><th>規格</th><th>數量</th><th>單位</th><th>金額</th></tr></thead><tbody>${o.items.map((x,i)=>`<tr><td>${i+1}. ${esc(x.name)}</td><td>${esc(x.spec||'—')}</td><td class="n">${x.qty}</td><td style="text-align:center">件</td><td class="n">${money(x.subtotal)}</td></tr>`).join('')}</tbody></table>
+<div class="p" style="text-indent:0">總價款：人民幣 ${rmbU(o.total)}（¥${money(o.total)}），含稅。</div>
+<div class="p">二、質量標準：按國家標準及雙方確認的樣品執行。</div>
+<div class="p">三、交貨方式：乙方代辦託運，運費由乙方承擔，交貨地點為甲方指定地址。</div>
+<div class="p">四、結算方式：款到發貨。甲方應於 ${o.date} 前將全部貨款匯入乙方指定帳戶。</div>
+<div class="p">五、違約責任：任何一方違約，按合同總價款 5% 支付違約金。</div>
+<div class="p">六、本合同一式兩份，雙方各執一份，簽字蓋章後生效。</div>
+<div class="sign"><div>甲方（蓋章）：<br><br>代表：<br>日期：${sd}</div><div>乙方（蓋章）：<br><br>代表：${esc(CO.rep||'')}<br>日期：${sd}</div></div></div>`}
+    if(doc==='bg'){return `<div class="doc"><div class="title" style="font-size:18px;letter-spacing:4px">交易背景說明</div>
+<p>致：${esc(o.cust)}</p>
+<div class="p" style="text-indent:2em">茲就雙方於 ${o.date} 發生之貨款往來（金額人民幣 ${money(o.total)} 元整，出貨單號 ${esc(o.no)}）說明如下：</div>
+<div class="p" style="text-indent:2em">一、交易雙方：甲方為 ${esc(o.cust)}，乙方為 ${esc(CO.name)}，雙方為長期供貨關係。</div>
+<div class="p" style="text-indent:2em">二、交易內容：乙方向甲方供應下列貨品，明細及金額如下表。</div>
+<table><colgroup><col><col style="width:36px"><col style="width:64px"></colgroup><thead><tr><th>品名</th><th>數量</th><th>金額</th></tr></thead><tbody>${o.items.map(x=>`<tr><td>${esc(x.name)}</td><td class="n">${x.qty}</td><td class="n">${money(x.subtotal)}</td></tr>`).join('')}</tbody></table>
+<div class="p" style="text-indent:0">合計：人民幣 ${rmbU(o.total)}（¥${money(o.total)}）</div>
+<div class="p" style="text-indent:2em">三、結算方式：款到發貨，甲方以銀行轉帳方式支付，付款方與收貨方一致。</div>
+<div class="p" style="text-indent:2em">四、物流：由乙方委託 ${esc(o.car||'物流')} 承運，運單號 ${esc(o.bill||'—')}，貨物已簽收。</div>
+<div class="p" style="text-indent:2em">以上情形屬實，如有虛假由乙方負責。</div>
+<div class="sign"><div>乙方：${esc(CO.name)}<br><br>代表：${esc(CO.rep||'')}<br>日期：${o.date}</div><div class="stamp">蓋章</div></div></div>`}
+
+ return `<div class="doc">${coHead()}<div class="title">出貨單</div>
+<div class="info"><div><div>收貨單位：${esc(o.cust)}</div><div>聯絡人：${esc(o.man||'—')} ${esc(o.tel||'')}</div><div>地址：${esc(o.addr||'—')}</div></div><div class="r">單號：${esc(o.no)}<br>日期：${o.date}<br>共 ${o.items.reduce((s,x)=>s+x.qty,0)} 件</div></div>
+<table><colgroup><col style="width:34px"><col><col style="width:90px"><col style="width:44px"><col style="width:44px"><col style="width:70px"></colgroup><thead><tr><th>序</th><th>品名</th><th>規格</th><th>數量</th><th>單位</th><th>金額</th></tr></thead><tbody>${goodsRows(o)}</tbody></table>
+<div class="sum"><span>合計（小寫）</span><span>¥ ${money(o.total)}</span></div>
+<div class="upper">合計（大寫）：${rmbU(o.total)}</div>
+<div class="note">備註：${esc(o.note||'貨款已收訖，貨品當面點清。')}　承運：${esc(o.car||'—')}　運單：${esc(o.bill||'—')}<br>收款帳戶：${esc(CO.bank||'—')}</div>
+<div class="sign"><div>制單：${esc(CO.rep||'')}</div><div>倉管：</div><div>送貨：</div><div>簽收：</div><div class="stamp">${esc((CO.name||'').slice(0,6))}<br>出貨專用章</div></div></div>`;
+}
+function draw(){if(!cur)return;const p=$('paper');p.innerHTML=tabs()+docHTML(cur);p.classList.add('visible');
+p.querySelectorAll('.tabs button').forEach(b=>b.onclick=()=>{doc=b.dataset.d;draw()});
+$('print').onclick=()=>window.print();
+$('close').onclick=()=>{p.classList.remove('visible');p.replaceChildren();cur=null};
+}
+function open(o){cur=o;draw();$('paper').scrollIntoView({behavior:'smooth'})}
+
+if(token)load().catch(e=>status(e.message));
+</script></body></html>
